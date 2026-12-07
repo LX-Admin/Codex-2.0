@@ -156,18 +156,23 @@
 
     const RAW_DATA_URL = 'https://docs.google.com/spreadsheets/d/17pl95MG7qbn4NGn_YookTwkAYTopBUIvZj7jyq_Kcq0/edit?usp=drive_link';
 
-    // Durations & capacity for adaptive loading transitions
+    // Durations & Memory Cap
     const COLD_LOAD_DURATION = 3800; // 3.8s gives Looker Studio sufficient time to paint dark layout
     const WARM_LOAD_DURATION = 700;  // 0.7s snappy switch for cached frames
-    const MAX_CACHED_TABS = 5;       // Cap background RAM pool at 5 active reports (LRU)
+    const MAX_CACHED_TABS = 5;       // 5-slot LRU memory buffer to keep RAM lean
 
+    // All Flat Report Routes (used for LRU cache, Split View dropdowns, and URL routing)
     const LOOKER_STUDIO_URLS = {
-      'EA Journey': 'https://datastudio.google.com/embed/reporting/f49cc02b-3dfa-411b-a5b3-a680b862bf32/page/p_wkqgjo6n4d?pageNavigation=hidden',
-      'LX Performance': 'https://datastudio.google.com/embed/reporting/f49cc02b-3dfa-411b-a5b3-a680b862bf32/page/THoyF?pageNavigation=hidden',
+      'EA Journey': 'https://datastudio.google.com/embed/reporting/f49cc02b-3dfa-411b-a5b3-a680b862bf32/page/p_wkqgjo6n4d?pageNavigation=hidden', 
+      'LX Performance': 'https://datastudio.google.com/embed/reporting/f49cc02b-3dfa-411b-a5b3-a680b862bf32/page/THoyF?pageNavigation=hidden', 
       'Pre-Training': 'https://datastudio.google.com/embed/reporting/f49cc02b-3dfa-411b-a5b3-a680b862bf32/page/p_fzru8en83d?pageNavigation=hidden',
       'Training': 'https://datastudio.google.com/embed/reporting/f49cc02b-3dfa-411b-a5b3-a680b862bf32/page/p_tu8qg2e43d?pageNavigation=hidden',
       'Pre-Matching': 'https://datastudio.google.com/embed/reporting/f49cc02b-3dfa-411b-a5b3-a680b862bf32/page/p_zu5a8w613d?pageNavigation=hidden',
       'Post-Match': 'https://datastudio.google.com/embed/reporting/f49cc02b-3dfa-411b-a5b3-a680b862bf32/page/p_phk7g5d33d?pageNavigation=hidden',
+      // Attrition Data Variations (Standalone in Split View, Branched in Sidebar)
+      'Attrition: Candidate Training': null,
+      'Attrition: Candidate Prep': null,
+      'Attrition: Combined CT & CP': null,
       'Churn Data': 'https://datastudio.google.com/embed/reporting/f49cc02b-3dfa-411b-a5b3-a680b862bf32/page/p_xevgdwhf4d?pageNavigation=hidden',
       'LX Pilot: No CRC': 'https://datastudio.google.com/embed/reporting/f49cc02b-3dfa-411b-a5b3-a680b862bf32/page/p_vl1ngeyp8d?pageNavigation=hidden',
       'LX Pilot: FVC': 'https://datastudio.google.com/embed/reporting/f49cc02b-3dfa-411b-a5b3-a680b862bf32/page/p_yk9yd3uq8d?pageNavigation=hidden',
@@ -177,6 +182,30 @@
 
     const TAB_OPTIONS = Object.keys(LOOKER_STUDIO_URLS);
 
+    // Sidebar Navigation Structure (12 Top-Level Items, with Attrition Data branching into 3 sub-views)
+    const SIDEBAR_MODULES = [
+      { id: 'EA Journey', label: 'EA Journey' },
+      { id: 'LX Performance', label: 'LX Performance' },
+      { id: 'Pre-Training', label: 'Pre-Training' },
+      { id: 'Training', label: 'Training' },
+      { id: 'Pre-Matching', label: 'Pre-Matching' },
+      { id: 'Post-Match', label: 'Post-Match' },
+      {
+        id: 'Attrition Data',
+        label: 'Attrition Data',
+        children: [
+          { id: 'Attrition: Candidate Training', label: 'Candidate Training' },
+          { id: 'Attrition: Candidate Prep', label: 'Candidate Prep' },
+          { id: 'Attrition: Combined CT & CP', label: 'Combined CT & CP' }
+        ]
+      },
+      { id: 'Churn Data', label: 'Churn Data' },
+      { id: 'LX Pilot: No CRC', label: 'LX Pilot: No CRC' },
+      { id: 'LX Pilot: FVC', label: 'LX Pilot: FVC' },
+      { id: 'LX Pilot: Hybrid Setup', label: 'LX Pilot: Hybrid Setup' },
+      { id: 'Custom Report', label: 'Custom Report' }
+    ];
+
     const TAB_ICONS = {
       'EA Journey': 'M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7',
       'LX Performance': 'M12 14l2-2m6.364-3.636a9 9 0 11-12.728 0M12 3v2m-6.364 1.636l1.414 1.414m11.314 0l1.414-1.414',
@@ -184,28 +213,35 @@
       'Training': 'M4.26 10.147a60.436 60.436 0 00-.491 6.347A48.627 48.627 0 0112 20.904a48.627 48.627 0 018.232-4.41 60.46 60.46 0 00-.491-6.347m-15.482 0a50.57 50.57 0 00-2.658-.813A59.905 59.905 0 0112 3.493a59.902 59.902 0 0110.399 5.84c-.896.248-1.783.52-2.658.814m-15.482 0A50.697 50.697 0 0112 13.489a50.702 50.702 0 017.74-3.342',
       'Pre-Matching': 'M12 3c2.755 0 5.455.232 8.083.678.539.092.917.576.917 1.13v2.83a2.25 2.25 0 01-.659 1.591l-5.432 5.432a2.25 2.25 0 00-.659 1.591v2.927a2.25 2.25 0 01-1.244 2.013L9.75 22.5V16.25a2.25 2.25 0 00-.659-1.591L3.659 9.227A2.25 2.25 0 013 7.636V4.808c0-.554.378-1.038.917-1.13A48.56 48.56 0 0112 3z',
       'Post-Match': 'M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5',
+      // Attrition Data Parent & Sub-Branch Icons (User Attrition / Cohort Drop-off)
+      'Attrition Data': 'M22 10.5h-6m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z',
+      'Attrition: Candidate Training': 'M22 10.5h-6m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z',
+      'Attrition: Candidate Prep': 'M22 10.5h-6m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z',
+      'Attrition: Combined CT & CP': 'M22 10.5h-6m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z',
       'Churn Data': 'M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9',
       // Laboratory Glassware Suite for Pilot Programs
       'LX Pilot: No CRC': 'M9.75 3.104v5.714a2.25 2.25 0 01-.659 1.591L5 14.5m4.75-11.396A2.25 2.25 0 0112 3c.875 0 1.674.5 2.05 1.258m-4.3 0h4.5m0 0v5.714a2.25 2.25 0 00.659 1.591L19 14.5m-9.25 6.5h9.5a2.25 2.25 0 002.05-3.158l-3.8-7.6A2.25 2.25 0 0015.45 9H8.55a2.25 2.25 0 00-2.05 1.242l-3.8 7.6A2.25 2.25 0 004.75 21z',
       'LX Pilot: FVC': 'M10 2.5h4M10.5 2.5v5.8a6.5 6.5 0 103 0V2.5M7.8 14.5a6.45 6.45 0 008.4 0',
       'LX Pilot: Hybrid Setup': 'M4.5 3.75h15M6 3.75v13.5a3.75 3.75 0 003.75 3.75h4.5a3.75 3.75 0 003.75-3.75V3.75M6 8.5h4m-4 3.5h5m-5 3.5h3',
-      // Bespoke Sparkle Emblem for Stakeholder Custom Report
+      // Bespoke Sparkle Emblem for Custom Stakeholder Reports
       'Custom Report': 'M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456zM16.894 20.567L16.5 21.75l-.394-1.183a2.25 2.25 0 00-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 001.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 001.423 1.423l1.183.394-1.183.394a2.25 2.25 0 00-1.423 1.423z'
     };
 
-    const tabToSlug = (tabName) => tabName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const tabToSlug = (tabName) => tabName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     
     const getTabFromURL = () => {
       // Priority 1: Query parameter '?tab='
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get('tab');
       if (tabParam) {
+        if (tabParam.toLowerCase() === 'attrition-data') return 'Attrition: Candidate Training';
         const match = TAB_OPTIONS.find(t => tabToSlug(t) === tabParam.toLowerCase());
         if (match) return match;
       }
       // Priority 2: Hash fragment fallback
       const rawHash = window.location.hash.replace('#', '').toLowerCase();
       if (rawHash) {
+        if (rawHash === 'attrition-data') return 'Attrition: Candidate Training';
         const matchHash = TAB_OPTIONS.find(t => tabToSlug(t) === rawHash);
         if (matchHash) return matchHash;
       }
@@ -216,21 +252,25 @@
       const initialTab = getTabFromURL() || 'LX Performance';
       const [selectedTab, setSelectedTab] = useState(initialTab);
       const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+      const [expandedGroup, setExpandedGroup] = useState(() =>
+        initialTab.startsWith('Attrition:') ? 'Attrition Data' : null
+      );
+      const [collapsedFlyoutGroup, setCollapsedFlyoutGroup] = useState(null);
       const [systemAlert, setSystemAlert] = useState(null);
       const [isTransitioning, setIsTransitioning] = useState(true);
       const [loadingPhase, setLoadingPhase] = useState("Compiling datasets...");
-      const [visitedTabs, setVisitedTabs] = useState([initialTab]);
-      const recentOrderRef = useRef([initialTab]);
+      // 5-Slot LRU Cache: Ordered array from oldest [0] to most-recently-used [length - 1]
+      const [cachedTabs, setCachedTabs] = useState(() => [initialTab]);
       const [loadedIframes, setLoadedIframes] = useState(() => new Set());
       
       // Split View State
       const [isSplitView, setIsSplitView] = useState(false);
-      const [comparisonTab, setComparisonTab] = useState(TAB_OPTIONS[1] || TAB_OPTIONS[0]);
+      const [comparisonTab, setComparisonTab] = useState(TAB_OPTIONS[0]);
 
-      // Timer Refs to prevent rapid-switch race conditions
+      // Timer & Flyout Refs
       const phaseTimerRef = useRef(null);
       const completeTimerRef = useRef(null);
-      const alertTimerRef = useRef(null);
+      const flyoutContainerRef = useRef(null);
 
       // Dynamic specular cursor follower
       const rootRef = useRef(null);
@@ -245,6 +285,18 @@
         return () => window.removeEventListener('mousemove', handleMouseMove);
       }, []);
 
+      // Close collapsed sidebar flyout on outside click
+      useEffect(() => {
+        if (!collapsedFlyoutGroup) return;
+        const handleClickOutside = (e) => {
+          if (flyoutContainerRef.current && !flyoutContainerRef.current.contains(e.target)) {
+            setCollapsedFlyoutGroup(null);
+          }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+      }, [collapsedFlyoutGroup]);
+
       // Initial Cold Load on Mount (3.8s)
       useEffect(() => {
         phaseTimerRef.current = setTimeout(() => {
@@ -256,8 +308,8 @@
         }, COLD_LOAD_DURATION);
 
         return () => {
-          if (phaseTimerRef.current) clearTimeout(phaseTimerRef.current);
-          if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
+          clearTimeout(phaseTimerRef.current);
+          clearTimeout(completeTimerRef.current);
         };
       }, []);
 
@@ -286,39 +338,42 @@
       }, []);
 
       const triggerAlert = (message) => {
-        if (alertTimerRef.current) clearTimeout(alertTimerRef.current);
         setSystemAlert(message);
-        alertTimerRef.current = setTimeout(() => setSystemAlert(null), 3500);
+        setTimeout(() => setSystemAlert(null), 3500);
       };
 
       const handleTabSelect = (tabId, updateUrl = true) => {
-        if (tabId === selectedTab) return;
-
-        // Clear any pending transition timers from rapid clicking
-        if (phaseTimerRef.current) clearTimeout(phaseTimerRef.current);
-        if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
+        if (tabId === selectedTab) {
+          setCollapsedFlyoutGroup(null);
+          return;
+        }
         
+        clearTimeout(phaseTimerRef.current);
+        clearTimeout(completeTimerRef.current);
+
         setIsTransitioning(true);
         setSelectedTab(tabId);
+        setCollapsedFlyoutGroup(null);
+
+        // Keep Attrition branch open if selecting an Attrition sub-report; collapse otherwise
+        if (tabId.startsWith('Attrition:')) {
+          setExpandedGroup('Attrition Data');
+        } else {
+          setExpandedGroup(null);
+        }
         
-        // Adaptive loading duration: 0.7s if inside the 5-slot RAM buffer, 3.8s if cold/evicted
-        const isCached = visitedTabs.includes(tabId);
+        // Check 5-Slot LRU Buffer: 0.7s if warm in cache, 3.8s if cold or previously evicted
+        const isCached = cachedTabs.includes(tabId);
         const duration = isCached ? WARM_LOAD_DURATION : COLD_LOAD_DURATION;
 
-        // Track Least-Recently-Used (LRU) order without shifting active DOM nodes
-        recentOrderRef.current = [...recentOrderRef.current.filter(t => t !== tabId), tabId];
+        // Update 5-Slot LRU Cache: promote to most-recent, evict oldest if exceeding 5 slots
+        setCachedTabs(prev => {
+          const filtered = prev.filter(t => t !== tabId);
+          const next = [...filtered, tabId];
+          return next.length > MAX_CACHED_TABS ? next.slice(next.length - MAX_CACHED_TABS) : next;
+        });
 
         if (!isCached) {
-          setVisitedTabs(prev => {
-            if (prev.length < MAX_CACHED_TABS) {
-              return [...prev, tabId];
-            }
-            // Evict the oldest unused report to keep RAM capped at 5 slots
-            const evictTarget = recentOrderRef.current[0];
-            recentOrderRef.current = recentOrderRef.current.filter(t => t !== evictTarget);
-            return [...prev.filter(t => t !== evictTarget), tabId];
-          });
-
           setLoadingPhase("Compiling datasets...");
           phaseTimerRef.current = setTimeout(() => {
             setLoadingPhase("Rendering metrics...");
@@ -365,9 +420,29 @@
         }, duration);
       };
 
+      const handleParentGroupClick = (moduleItem) => {
+        if (sidebarCollapsed) {
+          setCollapsedFlyoutGroup(prev => (prev === moduleItem.id ? null : moduleItem.id));
+          return;
+        }
+
+        const isAlreadyExpanded = expandedGroup === moduleItem.id;
+        if (isAlreadyExpanded) {
+          setExpandedGroup(null);
+        } else {
+          setExpandedGroup(moduleItem.id);
+          // Auto-select the first sub-report if user isn't already viewing one of its children
+          const isChildActive = moduleItem.children.some(child => child.id === selectedTab);
+          if (!isChildActive && moduleItem.children.length > 0) {
+            handleTabSelect(moduleItem.children[0].id);
+          }
+        }
+      };
+
       const toggleSplitView = () => {
         const nextState = !isSplitView;
         setIsSplitView(nextState);
+        setCollapsedFlyoutGroup(null);
 
         // Track split-view usage in Google Analytics
         try {
@@ -395,7 +470,7 @@
               COLLAPSIBLE SIDEBAR WITH ARDENA SPECULAR ACCENTS
               ========================================================= */}
           {!isSplitView && (
-            <aside className={`shrink-0 ardena-glass border-r border-[#8F6B3E]/30 flex flex-col z-20 transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+            <aside className={`shrink-0 ardena-glass border-r border-[#8F6B3E]/30 flex flex-col z-20 transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] relative ${
               sidebarCollapsed ? 'w-full md:w-20' : 'w-full md:w-60'
             }`}>
               
@@ -417,7 +492,10 @@
                 </div>
 
                 <button 
-                  onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                  onClick={() => {
+                    setSidebarCollapsed(!sidebarCollapsed);
+                    setCollapsedFlyoutGroup(null);
+                  }}
                   className="hidden md:flex p-1.5 rounded-lg border border-[#8F6B3E]/35 hover:border-[#C8A46B] text-[#C8A46B] bg-[#021812]/70 hover:bg-[#063328]/60 transition-all duration-200 cursor-pointer shrink-0 shadow-sm hover:scale-105"
                   title={sidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
                 >
@@ -427,58 +505,168 @@
                 </button>
               </div>
 
-              {/* Navigation Rail with Magnetic Active Indicator */}
+              {/* Navigation Rail with Branching Sub-Tree Support */}
               <nav className="flex-1 p-2.5 space-y-1.5 overflow-y-auto relative">
                 {!sidebarCollapsed && (
                   <div className="px-3 pt-2 pb-1.5 flex items-center justify-between">
                     <span className="text-[10px] font-bold text-[#8F6B3E] tracking-[0.2em] uppercase font-mono">
                       Modules
                     </span>
-                    <span className="text-[9px] text-[#C8A46B]/60 font-mono">{TAB_OPTIONS.length}</span>
+                    <span className="text-[9px] text-[#C8A46B]/60 font-mono">{SIDEBAR_MODULES.length}</span>
                   </div>
                 )}
                 
-                {TAB_OPTIONS.map((tabId) => {
-                  const isActive = selectedTab === tabId;
-                  const iconPath = TAB_ICONS[tabId] || 'M13 10V3L4 14h7v7l9-11h-7z';
+                {SIDEBAR_MODULES.map((item) => {
+                  const hasChildren = Array.isArray(item.children) && item.children.length > 0;
+                  const isActive = hasChildren
+                    ? item.children.some(child => child.id === selectedTab)
+                    : selectedTab === item.id;
+                  const isExpanded = hasChildren && expandedGroup === item.id;
+                  const iconPath = TAB_ICONS[item.id] || 'M13 10V3L4 14h7v7l9-11h-7z';
                   
                   return (
-                    <button
-                      key={tabId}
-                      onClick={() => handleTabSelect(tabId)}
-                      className={`group w-full relative flex items-center rounded-xl transition-all duration-300 cursor-pointer overflow-hidden ${
-                        sidebarCollapsed ? 'justify-center py-2.5' : 'justify-between px-3 py-2.5'
-                      } ${
-                        isActive 
-                          ? 'bg-gradient-to-r from-[#063328] via-[#093c30] to-[#04241b] text-[#C8A46B] shadow-[inset_0_1px_0_rgba(200,164,107,0.35),0_4px_12px_rgba(0,0,0,0.3)] border border-[#C8A46B]/30' 
-                          : 'text-[#A7B5AC] hover:text-[#F5F3EE] hover:bg-[#063328]/35 border border-transparent hover:border-[#8F6B3E]/20'
-                      }`}
-                      title={sidebarCollapsed ? tabId : ""}
-                    >
-                      {/* Active Indicator Bar */}
-                      {isActive && (
-                        <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r bg-[#C8A46B] shadow-[0_0_8px_#C8A46B]"></span>
-                      )}
-
-                      <div className="flex items-center gap-3 z-10 transition-transform duration-200 group-hover:translate-x-0.5">
-                        <svg className={`w-4 h-4 shrink-0 transition-colors duration-200 ${isActive ? 'text-[#C8A46B]' : 'text-[#8F6B3E] group-hover:text-[#C8A46B]'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
-                          <path strokeLinecap="round" strokeLinejoin="round" d={iconPath} />
-                        </svg>
-                        
-                        {!sidebarCollapsed && (
-                          <span className={`text-xs whitespace-nowrap tracking-wide transition-colors duration-200 ${isActive ? 'font-semibold text-[#F5F3EE]' : 'font-normal'}`}>
-                            {tabId}
-                          </span>
+                    <div key={item.id} className="space-y-1">
+                      <button
+                        onClick={() => hasChildren ? handleParentGroupClick(item) : handleTabSelect(item.id)}
+                        className={`group w-full relative flex items-center rounded-xl transition-all duration-300 cursor-pointer overflow-hidden ${
+                          sidebarCollapsed ? 'justify-center py-2.5' : 'justify-between px-3 py-2.5'
+                        } ${
+                          isActive 
+                            ? 'bg-gradient-to-r from-[#063328] via-[#093c30] to-[#04241b] text-[#C8A46B] shadow-[inset_0_1px_0_rgba(200,164,107,0.35),0_4px_12px_rgba(0,0,0,0.3)] border border-[#C8A46B]/30' 
+                            : 'text-[#A7B5AC] hover:text-[#F5F3EE] hover:bg-[#063328]/35 border border-transparent hover:border-[#8F6B3E]/20'
+                        }`}
+                        title={sidebarCollapsed ? (hasChildren ? `${item.label} (${item.children.length} reports)` : item.label) : ""}
+                      >
+                        {/* Active Indicator Bar */}
+                        {isActive && (
+                          <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 rounded-r bg-[#C8A46B] shadow-[0_0_8px_#C8A46B]"></span>
                         )}
-                      </div>
 
-                      {!sidebarCollapsed && isActive && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#C8A46B] shadow-[0_0_8px_#C8A46B]"></span>
+                        <div className="flex items-center gap-3 z-10 transition-transform duration-200 group-hover:translate-x-0.5 min-w-0">
+                          <div className="relative shrink-0">
+                            <svg className={`w-4 h-4 transition-colors duration-200 ${isActive ? 'text-[#C8A46B]' : 'text-[#8F6B3E] group-hover:text-[#C8A46B]'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="1.8">
+                              <path strokeLinecap="round" strokeLinejoin="round" d={iconPath} />
+                            </svg>
+                            {/* Collapsed Rail Branch Indicator Badge */}
+                            {sidebarCollapsed && hasChildren && (
+                              <span className="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#063328] border border-[#C8A46B]/70 text-[#C8A46B] text-[8px] font-mono font-bold flex items-center justify-center shadow-[0_0_6px_rgba(200,164,107,0.35)]">
+                                {item.children.length}
+                              </span>
+                            )}
+                          </div>
+                          
+                          {!sidebarCollapsed && (
+                            <span className={`text-xs whitespace-nowrap truncate tracking-wide transition-colors duration-200 ${isActive ? 'font-semibold text-[#F5F3EE]' : 'font-normal'}`}>
+                              {item.label}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Right Side Indicators */}
+                        {!sidebarCollapsed && hasChildren && (
+                          <div className="flex items-center gap-1.5 shrink-0 z-10">
+                            <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded-md border transition-colors ${
+                              isActive || isExpanded
+                                ? 'bg-[#021812]/80 border-[#C8A46B]/50 text-[#C8A46B]'
+                                : 'bg-[#021812]/50 border-[#8F6B3E]/30 text-[#8F9E96] group-hover:text-[#C8A46B] group-hover:border-[#C8A46B]/40'
+                            }`}>
+                              {item.children.length}
+                            </span>
+                            <svg
+                              className={`w-3.5 h-3.5 transition-transform duration-300 ${
+                                isExpanded ? 'rotate-90 text-[#C8A46B]' : 'text-[#8F6B3E] group-hover:text-[#C8A46B]'
+                              }`}
+                              fill="none"
+                              stroke="currentColor"
+                              viewBox="0 0 24 24"
+                              strokeWidth="2.2"
+                            >
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                            </svg>
+                          </div>
+                        )}
+
+                        {!sidebarCollapsed && !hasChildren && isActive && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#C8A46B] shadow-[0_0_8px_#C8A46B]"></span>
+                        )}
+                      </button>
+
+                      {/* Expanded Sidebar Branching Sub-Tree */}
+                      {!sidebarCollapsed && hasChildren && isExpanded && (
+                        <div className="ml-4 pl-3 border-l border-[#C8A46B]/35 space-y-1 py-0.5">
+                          {item.children.map((child) => {
+                            const isChildSelected = selectedTab === child.id;
+                            return (
+                              <button
+                                key={child.id}
+                                onClick={() => handleTabSelect(child.id)}
+                                className={`group w-full relative flex items-center justify-between px-2.5 py-2 rounded-lg text-left transition-all duration-200 cursor-pointer ${
+                                  isChildSelected
+                                    ? 'bg-[#063328]/90 text-[#F5F3EE] border border-[#C8A46B]/40 shadow-[0_2px_10px_rgba(0,0,0,0.25)]'
+                                    : 'text-[#A7B5AC] hover:text-[#F5F3EE] hover:bg-[#063328]/35 border border-transparent'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 transition-all ${
+                                    isChildSelected
+                                      ? 'bg-[#C8A46B] shadow-[0_0_8px_#C8A46B] scale-110'
+                                      : 'bg-[#8F6B3E]/50 group-hover:bg-[#C8A46B]/80'
+                                  }`}></span>
+                                  <span className={`text-[11px] truncate tracking-wide ${
+                                    isChildSelected ? 'font-semibold text-[#F5F3EE]' : 'font-normal'
+                                  }`}>
+                                    {child.label}
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
                       )}
-                    </button>
+                    </div>
                   );
                 })}
               </nav>
+
+              {/* Collapsed Rail Floating Branch Popover */}
+              {sidebarCollapsed && collapsedFlyoutGroup && (() => {
+                const activeParent = SIDEBAR_MODULES.find(m => m.id === collapsedFlyoutGroup);
+                if (!activeParent || !activeParent.children) return null;
+                return (
+                  <div
+                    ref={flyoutContainerRef}
+                    className="hidden md:block absolute left-full top-1/2 -translate-y-1/2 ml-2.5 w-56 ardena-glass border border-[#C8A46B]/45 rounded-2xl p-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.65)] z-50"
+                  >
+                    <div className="px-2.5 py-1.5 mb-1.5 border-b border-[#8F6B3E]/25 flex items-center justify-between">
+                      <span className="text-[10px] font-cinzel font-bold tracking-widest uppercase text-[#C8A46B]">
+                        {activeParent.label}
+                      </span>
+                      <span className="text-[9px] font-mono text-[#8F9E96]">{activeParent.children.length} views</span>
+                    </div>
+                    <div className="space-y-1">
+                      {activeParent.children.map((child) => {
+                        const isChildSelected = selectedTab === child.id;
+                        return (
+                          <button
+                            key={child.id}
+                            onClick={() => handleTabSelect(child.id)}
+                            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-left transition-all cursor-pointer ${
+                              isChildSelected
+                                ? 'bg-[#063328] text-[#F5F3EE] border border-[#C8A46B]/40'
+                                : 'text-[#A7B5AC] hover:text-[#F5F3EE] hover:bg-[#063328]/45 border border-transparent'
+                            }`}
+                          >
+                            <span className="text-xs font-medium truncate">{child.label}</span>
+                            {isChildSelected && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#C8A46B] shadow-[0_0_8px_#C8A46B]"></span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Persistent Raw Spreadsheet Link */}
               <div className="p-2.5 border-t border-[#8F6B3E]/20 shrink-0">
@@ -574,7 +762,7 @@
                 isSplitView ? 'w-1/2 shrink-0 border-r border-[#8F6B3E]/30' : 'w-full'
               }`}>
                 
-                {/* Split View Dropdown Selector for Primary */}
+                {/* Split View Dropdown Selector for Primary (All 14 reports listed as standalone options) */}
                 {isSplitView && (
                   <div className="w-full shrink-0 ardena-glass border-b border-[#8F6B3E]/20 p-2 z-10 flex justify-between items-center px-4">
                     <span className="text-[10px] font-bold text-[#8F6B3E] tracking-widest uppercase font-mono">Primary View</span>
@@ -622,9 +810,9 @@
                     </div>
                   </div>
 
-                  {/* Multi-Iframe Background Pool: Keeps up to 5 recent reports alive in memory */}
+                  {/* 5-Slot LRU Background Pool: Keeps up to 5 most-recent reports alive in memory */}
                   <div className="absolute inset-0 w-full h-full bg-[#021812] overflow-hidden">
-                    {visitedTabs.map((tabId) => {
+                    {cachedTabs.map((tabId) => {
                       const url = LOOKER_STUDIO_URLS[tabId];
                       if (!url) return null;
                       const isCurrent = tabId === selectedTab;
@@ -671,7 +859,7 @@
               {isSplitView && (
                 <div className="relative flex flex-col h-full w-1/2 shrink-0 overflow-hidden bg-[#01140E] split-panel-anim border-l border-[#8F6B3E]/20">
                   
-                  {/* Split View Header for Secondary */}
+                  {/* Split View Header for Secondary (All 14 reports listed as standalone options) */}
                   <div className="w-full shrink-0 ardena-glass border-b border-[#8F6B3E]/20 p-2 z-10 flex justify-between items-center px-4">
                     <span className="text-[10px] font-bold text-[#8F6B3E] tracking-widest uppercase font-mono">Comparison View</span>
                     <select 
